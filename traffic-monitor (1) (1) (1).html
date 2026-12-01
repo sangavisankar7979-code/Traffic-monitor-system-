@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TrafficLens – Computer Vision Traffic Monitoring Demo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#16191d;--mute:#5d646c;--line:#d9dcd6;--accent:#c98a00;--ok:#18864b;--bad:#d63638;--chip:#eceee9;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101316;--surface:#181c20;--ink:#eef0ee;--mute:#99a1a8;--line:#2a3036;--accent:#f2c230;--ok:#3ddc84;--bad:#ff6b6d;--chip:#222830}}
+:root[data-theme="dark"]{--bg:#101316;--surface:#181c20;--ink:#eef0ee;--mute:#99a1a8;--line:#2a3036;--accent:#f2c230;--ok:#3ddc84;--bad:#ff6b6d;--chip:#222830}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Barlow,system-ui,sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:24px 16px 48px}
+h1,h2,.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;letter-spacing:.01em;margin:0}
+h1{font-size:clamp(2.2rem,6vw,3.6rem);line-height:1}
+h2{font-size:1.4rem;margin-bottom:8px}
+.lead{color:var(--mute);max-width:60ch;margin:10px 0 24px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px}
+.cam{padding:0;overflow:hidden}
+.camhead{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);font-size:.9rem;color:var(--mute);gap:8px;flex-wrap:wrap}
+.live{color:var(--bad);font-weight:600}
+canvas{display:block;width:100%;height:auto;background:#222}
+.ctrl{display:flex;flex-wrap:wrap;gap:14px 20px;padding:12px 14px;border-top:1px solid var(--line);align-items:center;font-size:.95rem}
+.ctrl label{display:flex;align-items:center;gap:8px}
+input[type=range]{accent-color:var(--accent);width:120px}
+button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:8px;padding:6px 14px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stats{display:flex;flex-direction:column;gap:12px}
+.big{display:flex;align-items:baseline;gap:10px}
+.num{font-size:2.6rem;line-height:1}
+.mute{color:var(--mute);font-size:.9rem}
+.bars div{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:.92rem}
+.bars span.n{width:50px}
+.bars i{display:block;height:10px;border-radius:5px;min-width:2px;transition:width .3s}
+.bars b{margin-left:auto;font-weight:600}
+.level{display:inline-block;padding:2px 12px;border-radius:99px;font-weight:600;background:var(--chip)}
+.l-Low{color:var(--ok)}.l-Moderate{color:var(--accent)}.l-High{color:var(--bad)}
+.pipe{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:28px 0}
+@media(max-width:860px){.pipe{grid-template-columns:1fr 1fr}}
+.pipe div{border-left:3px solid var(--accent);padding:2px 0 2px 12px}
+.pipe b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:1.2rem}
+.pipe span{color:var(--mute);font-size:.9rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+ul.alerts{list-style:none;margin:0;padding:0;max-height:190px;overflow:auto;font-size:.92rem}
+ul.alerts li{padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+ul.alerts .sp{color:var(--bad);font-weight:600}
+.foot{color:var(--mute);font-size:.85rem;margin-top:24px;max-width:70ch}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TrafficLens</h1>
+  <p class="lead">A demo of a computer vision traffic monitoring system. Watch it detect vehicles, track them across the frame, estimate speed, and count them as they cross the line.</p>
+
+  <div class="grid">
+    <section class="panel cam" aria-label="Live camera feed">
+      <div class="camhead"><span><span class="live">● Live</span> &nbsp;Camera 04, Highway overpass (simulated)</span><span id="fps">– fps</span></div>
+      <canvas id="cv" width="800" height="450" aria-label="Simulated traffic camera with detected vehicles"></canvas>
+      <div class="ctrl">
+        <label>Traffic <input type="range" id="dens" min="1" max="10" value="5"></label>
+        <label>Speed limit <input type="range" id="lim" min="40" max="120" value="70"><span id="limv">70 km/h</span></label>
+        <label><input type="checkbox" id="boxes" checked> Boxes</label>
+        <label><input type="checkbox" id="trails" checked> Tracks</label>
+        <button id="pause">Pause</button>
+      </div>
+    </section>
+
+    <aside class="stats">
+      <div class="panel">
+        <div class="mute">Vehicles counted</div>
+        <div class="big"><span class="num" id="total">0</span><span class="mute"><span id="dirA">0</span> eastbound, <span id="dirB">0</span> westbound</span></div>
+      </div>
+      <div class="panel">
+        <h2>By class</h2>
+        <div class="bars" id="bars"></div>
+      </div>
+      <div class="panel">
+        <div class="mute">Road status</div>
+        <div><span class="level" id="level">Low</span></div>
+        <div class="mute" style="margin-top:8px"><span id="inframe">0</span> in frame, average <span id="avg">0</span> km/h</div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="pipe">
+    <div><b>Camera</b><span>Video frames from a fixed road camera</span></div>
+    <div><b>Detection</b><span>A model such as YOLO finds each vehicle and its class</span></div>
+    <div><b>Tracking</b><span>Each vehicle keeps one ID from frame to frame</span></div>
+    <div><b>Measurement</b><span>Speed from distance moved, counts from line crossings</span></div>
+    <div><b>Dashboard</b><span>Live stats, congestion level and speeding alerts</span></div>
+  </div>
+
+  <div class="two">
+    <section class="panel"><h2>Vehicles in frame, last 60 seconds</h2><canvas id="chart" width="520" height="160"></canvas></section>
+    <section class="panel"><h2>Speeding alerts</h2><ul class="alerts" id="alerts"><li class="mute">No vehicles over the limit yet.</li></ul></section>
+  </div>
+
+  <p class="foot">This page runs a simulation in your browser so it works anywhere. In a real deployment, the detection boxes, IDs and speeds come from a trained model (for example YOLO with a tracker like ByteTrack) processing a live camera stream.</p>
+</div>
+
+<script>
+(function(){
+var cv=document.getElementById('cv'),c=cv.getContext('2d'),W=800,H=450,LINE=400,KM=14;
+var T={car:{w:42,h:20,col:'#38bdf8',p:.55,s:1},truck:{w:68,h:25,col:'#a78bfa',p:.17,s:.85},bus:{w:86,h:26,col:'#f59e0b',p:.1,s:.8},bike:{w:22,h:10,col:'#34d399',p:.18,s:1.15}};
+var names=Object.keys(T);
+var lanes=[{y:150,d:1},{y:200,d:1},{y:250,d:-1},{y:300,d:-1}];
+var V=[],nid=1,counts={car:0,truck:0,bus:0,bike:0},dirs=[0,0],paused=false,hist=[],alerts=[];
+var $=function(i){return document.getElementById(i)};
+function pick(){var r=Math.random(),a=0;for(var i=0;i<names.length;i++){a+=T[names[i]].p;if(r<a)return names[i]}return'car'}
+function spawn(){
+  var dens=+$('dens').value;
+  lanes.forEach(function(L,li){
+    if(Math.random()>dens*0.0035)return;
+    var x=L.d>0?-60:W+60,ok=true;
+    V.forEach(function(v){if(v.lane===li&&Math.abs(v.x-x)<130)ok=false});
+    if(!ok)return;
+    var t=pick(),base=(3.2+Math.random()*2.6)*T[t].s;
+    V.push({id:nid++,lane:li,x:x,px:x,y:L.y+(Math.random()*6-3),d:L.d,t:t,w:T[t].w,h:T[t].h,base:base,v:base,age:0,conf:.8+Math.random()*.18,trail:[],counted:false,speeding:false});
+  });
+}
+function step(){
+  spawn();
+  V.forEach(function(v){
+    var gap=1e9,lv=v.base;
+    V.forEach(function(o){
+      if(o===v||o.lane!==v.lane)return;
+      var g=(o.x-v.x)*v.d-(o.w+v.w)/2;
+      if(g>0&&g<gap){gap=g;lv=o.v}
+    });
+    var tgt=v.base;
+    if(gap<90)tgt=Math.min(tgt,lv*.95);
+    if(gap<22)tgt=0;
+    v.v+=(tgt-v.v)*.06;
+    v.px=v.x;v.x+=v.v*v.d;v.age++;
+    if(v.age%4===0){v.trail.push([v.x,v.y]);if(v.trail.length>14)v.trail.shift()}
+    if(!v.counted&&((v.d>0&&v.px<LINE&&v.x>=LINE)||(v.d<0&&v.px>LINE&&v.x<=LINE))){
+      v.counted=true;counts[v.t]++;dirs[v.d>0?0:1]++;
+      var kmh=Math.round(v.v*KM);
+      if(kmh>+$('lim').value){v.speeding=true;alerts.unshift({id:v.id,t:v.t,k:kmh,l:v.d>0?'eastbound':'westbound',time:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})});if(alerts.length>30)alerts.pop();drawAlerts()}
+    }
+  });
+  V=V.filter(function(v){return v.x>-120&&v.x<W+120});
+}
+function rr(x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
+function draw(){
+  c.fillStyle='#3b4a35';c.fillRect(0,0,W,H);
+  c.fillStyle='#2b2f33';c.fillRect(0,118,W,214);
+  c.fillStyle='#4a4f55';c.fillRect(0,118,W,3);c.fillRect(0,329,W,3);
+  c.strokeStyle='#e8e8e8';c.lineWidth=2;c.setLineDash([22,18]);
+  [175,325-100+50-25+0].forEach(function(){});
+  [175,275].forEach(function(y){c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke()});
+  c.setLineDash([]);c.strokeStyle='#f2c230';c.lineWidth=3;
+  c.beginPath();c.moveTo(0,223);c.lineTo(W,223);c.moveTo(0,227);c.lineTo(W,227);c.stroke();
+  c.strokeStyle='rgba(61,220,132,.9)';c.lineWidth=2;c.setLineDash([8,6]);
+  c.beginPath();c.moveTo(LINE,118);c.lineTo(LINE,332);c.stroke();c.setLineDash([]);
+  c.fillStyle='rgba(61,220,132,.95)';c.font='600 12px Barlow,sans-serif';c.fillText('Count line',LINE+6,112);
+  var showB=$('boxes').checked,showT=$('trails').checked;
+  V.forEach(function(v){
+    c.fillStyle=v.t==='bus'?'#f59e0b':v.t==='truck'?'#8b7fd0':v.t==='bike'?'#d9534f':'#cfd8de';
+    rr(v.x-v.w/2,v.y-v.h/2,v.w,v.h,4);c.fill();
+    c.fillStyle='rgba(0,0,0,.35)';rr(v.x-v.w/2+v.w*(v.d>0?.62:.1),v.y-v.h/2+3,v.w*.28,v.h-6,2);c.fill();
+  });
+  V.forEach(function(v){
+    if(v.age<14)return;
+    var col=v.speeding?'#ff4d4f':T[v.t].col;
+    if(showT&&v.trail.length>1){c.strokeStyle=col;c.globalAlpha=.6;c.lineWidth=2;c.beginPath();v.trail.forEach(function(p,i){i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])});c.stroke();c.globalAlpha=1}
+    if(showB){
+      c.strokeStyle=col;c.lineWidth=2;c.strokeRect(v.x-v.w/2-4,v.y-v.h/2-4,v.w+8,v.h+8);
+      var lbl=v.t+' #'+v.id+'  '+Math.round(v.v*KM)+' km/h';
+      c.font='600 11px Barlow,sans-serif';var tw=c.measureText(lbl).width+8;
+      c.fillStyle=col;c.fillRect(v.x-v.w/2-4,v.y-v.h/2-20,tw,16);
+      c.fillStyle='#0b0e10';c.fillText(lbl,v.x-v.w/2,v.y-v.h/2-8);
+    }
+  });
+  c.fillStyle='rgba(0,0,0,.55)';c.fillRect(10,10,190,24);
+  c.fillStyle='#fff';c.font='500 12px Barlow,sans-serif';c.fillText('Detecting: car, truck, bus, bike',18,26);
+}
+function stats(){
+  var tot=counts.car+counts.truck+counts.bus+counts.bike;
+  $('total').textContent=tot;$('dirA').textContent=dirs[0];$('dirB').textContent=dirs[1];
+  var mx=Math.max(1,tot),h='';
+  names.forEach(function(n){h+='<div><span class="n">'+n+'</span><i style="width:'+Math.round(counts[n]/mx*100)+'px;background:'+T[n].col+'"></i><b>'+counts[n]+'</b></div>'});
+  $('bars').innerHTML=h;
+  var vis=V.filter(function(v){return v.x>0&&v.x<W}),n=vis.length,s=0;
+  vis.forEach(function(v){s+=v.v*KM});
+  var avg=n?Math.round(s/n):0,lv=n<7?'Low':n<13?'Moderate':'High';
+  if(n>=7&&avg<30)lv='High';
+  $('inframe').textContent=n;$('avg').textContent=avg;
+  var e=$('level');e.textContent=lv;e.className='level l-'+lv;
+  return n;
+}
+function drawAlerts(){
+  $('alerts').innerHTML=alerts.length?alerts.map(function(a){return '<li><span>'+a.t+' #'+a.id+', '+a.l+'</span><span class="sp">'+a.k+' km/h</span><span class="mute">'+a.time+'</span></li>'}).join(''):'<li class="mute">No vehicles over the limit yet.</li>';
+}
+var ch=$('chart'),cc=ch.getContext('2d');
+function chart(){
+  var st=getComputedStyle(document.documentElement),acc=st.getPropertyValue('--accent').trim()||'#f2c230',ln=st.getPropertyValue('--line').trim()||'#888',mu=st.getPropertyValue('--mute').trim()||'#888';
+  var w=ch.width,h=ch.height;cc.clearRect(0,0,w,h);
+  var mx=Math.max(10,Math.max.apply(null,hist.concat([0])));
+  cc.strokeStyle=ln;cc.lineWidth=1;cc.fillStyle=mu;cc.font='12px Barlow,sans-serif';
+  for(var i=0;i<=2;i++){var y=10+(h-30)*i/2;cc.beginPath();cc.moveTo(30,y);cc.lineTo(w,y);cc.stroke();cc.fillText(Math.round(mx*(1-i/2)),2,y+4)}
+  if(hist.length<2)return;
+  cc.strokeStyle=acc;cc.lineWidth=2.5;cc.beginPath();
+  hist.forEach(function(v,i){var x=30+(w-34)*i/59,y=10+(h-30)*(1-v/mx);i?cc.lineTo(x,y):cc.moveTo(x,y)});cc.stroke();
+}
+var last=performance.now(),fc=0,ft=last;
+function loop(t){
+  if(!paused){step();}
+  draw();fc++;
+  if(t-ft>1000){$('fps').textContent=fc+' fps';fc=0;ft=t}
+  requestAnimationFrame(loop);
+}
+setInterval(function(){if(paused)return;var n=stats();hist.push(n);if(hist.length>60)hist.shift();chart()},1000);
+setInterval(function(){if(!paused)stats()},400);
+$('lim').oninput=function(){$('limv').textContent=this.value+' km/h'};
+$('pause').onclick=function(){paused=!paused;this.textContent=paused?'Resume':'Pause'};
+for(var i=0;i<120;i++)step();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
